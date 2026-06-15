@@ -14,28 +14,57 @@ variables:
 stages:
 
 - stage: Build
-  displayName: Build Lovable React App
+  displayName: Build / Package Lovable App
   jobs:
   - job: Build
-    displayName: Build Application
+    displayName: Build or Package Application
     steps:
-
     - checkout: self
+
+    - script: |
+        echo "Checking application type..."
+
+        if [ -f "package.json" ]; then
+          echo "package.json found. Treating this as React/Vite Lovable app."
+          node -v || true
+        else
+          echo "No package.json found. Treating this as static HTML app."
+        fi
+      displayName: Check Application Type
 
     - task: NodeTool@0
       displayName: Install Node.js
+      condition: exists('package.json')
       inputs:
         versionSpec: '20.x'
 
     - script: |
         npm install
         npm run build
-      displayName: Install Dependencies and Build
+      displayName: Build React/Vite App
+      condition: exists('package.json')
+
+    - script: |
+        mkdir -p app_package
+
+        if [ -d "dist" ]; then
+          echo "Using dist folder for deployment"
+          cp -r dist/* app_package/
+        elif [ -d "public" ]; then
+          echo "Using public folder for deployment"
+          cp -r public/* app_package/
+        else
+          echo "Using root files for deployment"
+          cp -r * app_package/ || true
+        fi
+
+        ls -la app_package
+      displayName: Prepare Deployment Package
 
     - task: ArchiveFiles@2
-      displayName: Archive Build Files
+      displayName: Create ZIP Package
       inputs:
-        rootFolderOrFile: 'dist'
+        rootFolderOrFile: 'app_package'
         includeRootFolder: false
         archiveType: 'zip'
         archiveFile: '$(Build.ArtifactStagingDirectory)/app.zip'
@@ -50,13 +79,12 @@ stages:
   dependsOn: Build
   jobs:
   - deployment: Deploy_DEV
-    displayName: Deploy DEV
+    displayName: Deploy to DEV
     environment: DEV
     strategy:
       runOnce:
         deploy:
           steps:
-
           - download: current
             artifact: drop
 
@@ -75,13 +103,12 @@ stages:
   condition: succeeded()
   jobs:
   - deployment: Deploy_PROD
-    displayName: Deploy PROD
+    displayName: Deploy to PROD
     environment: PROD
     strategy:
       runOnce:
         deploy:
           steps:
-
           - download: current
             artifact: drop
 
