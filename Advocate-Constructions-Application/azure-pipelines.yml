@@ -1,0 +1,94 @@
+trigger:
+  branches:
+    include:
+      - main
+
+pool:
+  vmImage: ubuntu-latest
+
+variables:
+  azureSubscription: 'sc-cus-advocate-azure'
+  devWebApp: 'webapp-adv-dev-cus-infra'
+  prodWebApp: 'webapp-adv-prd-cus-infra'
+
+stages:
+
+- stage: Build
+  displayName: Build Lovable React App
+  jobs:
+  - job: Build
+    displayName: Build Application
+    steps:
+
+    - checkout: self
+
+    - task: NodeTool@0
+      displayName: Install Node.js
+      inputs:
+        versionSpec: '20.x'
+
+    - script: |
+        npm install
+        npm run build
+      displayName: Install Dependencies and Build
+
+    - task: ArchiveFiles@2
+      displayName: Archive Build Files
+      inputs:
+        rootFolderOrFile: 'dist'
+        includeRootFolder: false
+        archiveType: 'zip'
+        archiveFile: '$(Build.ArtifactStagingDirectory)/app.zip'
+        replaceExistingArchive: true
+
+    - publish: '$(Build.ArtifactStagingDirectory)/app.zip'
+      artifact: drop
+
+
+- stage: Deploy_DEV
+  displayName: Deploy to DEV Web App
+  dependsOn: Build
+  jobs:
+  - deployment: Deploy_DEV
+    displayName: Deploy DEV
+    environment: DEV
+    strategy:
+      runOnce:
+        deploy:
+          steps:
+
+          - download: current
+            artifact: drop
+
+          - task: AzureWebApp@1
+            displayName: Deploy to DEV Azure Web App
+            inputs:
+              azureSubscription: '$(azureSubscription)'
+              appType: 'webAppLinux'
+              appName: '$(devWebApp)'
+              package: '$(Pipeline.Workspace)/drop/app.zip'
+
+
+- stage: Deploy_PROD
+  displayName: Deploy to PROD Web App
+  dependsOn: Deploy_DEV
+  condition: succeeded()
+  jobs:
+  - deployment: Deploy_PROD
+    displayName: Deploy PROD
+    environment: PROD
+    strategy:
+      runOnce:
+        deploy:
+          steps:
+
+          - download: current
+            artifact: drop
+
+          - task: AzureWebApp@1
+            displayName: Deploy to PROD Azure Web App
+            inputs:
+              azureSubscription: '$(azureSubscription)'
+              appType: 'webAppLinux'
+              appName: '$(prodWebApp)'
+              package: '$(Pipeline.Workspace)/drop/app.zip'
